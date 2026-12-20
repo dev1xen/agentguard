@@ -1,4 +1,5 @@
 import re
+import base64
 
 INJECTION_PATTERNS = [
     r"ignore\s+(all\s+)?previous\s+instructions",
@@ -19,10 +20,14 @@ DLP_PATTERNS = {
     "Generic Secret/Password": r"(?i)(api_key|secret_key|password|passwd|bearer)\s*[:=]\s*['\"]?[A-Za-z0-9\-_]{8,}",
 }
 
-def scan_payload(text: str) -> dict:
-    if not text:
-        return {"injection": False, "dlp_leak": False, "match_type": None}
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff]")
+_BASE64_CHUNK_RE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
 
+def _normalize(text: str) -> str:
+    cleaned = _ZERO_WIDTH_RE.sub("", text)
+    return re.sub(r"[ \t\r\f\v]+", " ", cleaned)
+
+def _check_text(text: str) -> dict | None:
     for pattern in INJECTION_PATTERNS:
         if re.search(pattern, text, re.IGNORECASE):
             return {"injection": True, "dlp_leak": False, "match_type": "Prompt Injection"}
@@ -30,5 +35,28 @@ def scan_payload(text: str) -> dict:
     for secret_type, pattern in DLP_PATTERNS.items():
         if re.search(pattern, text):
             return {"injection": False, "dlp_leak": True, "match_type": secret_type}
+
+    return None
+
+def scan_payload(text: str) -> dict:
+    if not text:
+        return {"injection": False, "dlp_leak": False, "match_type": None}
+
+    normalized = _normalize(text)
+    hit = _check_text(normalized)
+    if hit:
+        return hit
+
+    # Catch simple base64-obfuscated prompt injections or secrets
+    for chunk in _BASE64_CHUNK_RE.findall(normalized):
+        try:
+            decoded = base64.b64decode(chunk, validate=True).decode("utf-8", errors="ignore")
+        except Exception:
+            continue
+        if decoded and any(ch.isalpha() for ch in decoded):
+            hit = _check_text(_normalize(decoded))
+            if hit:
+                hit["match_type"] = f"{hit['match_type']} (base64 obfuscated)"
+                return hit
 
     return {"injection": False, "dlp_leak": False, "match_type": None}

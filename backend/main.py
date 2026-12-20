@@ -3,6 +3,7 @@ from email.message import EmailMessage
 from email.utils import getaddresses
 from datetime import datetime
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Header, Query
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import yaml
@@ -66,6 +67,8 @@ def init_db():
 init_db()
 clients: list[WebSocket] = []
 trust_score = 100
+agent_frozen = False
+FREEZE_THRESHOLD = 20
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -304,6 +307,10 @@ async def expiry_watcher():
 async def on_startup():
     asyncio.create_task(expiry_watcher())
 
+@app.get("/")
+async def serve_dashboard():
+    return FileResponse("dashboard.html")
+
 class ToolCall(BaseModel):
     tool: str
     args: dict = {}
@@ -336,13 +343,22 @@ async def ws_endpoint(ws: WebSocket, token: str = Query(default="")):
 # ───────────────────────── the gate ─────────────────────────
 @app.post("/mcp/call")
 async def intercept_call(call: ToolCall):
-    global trust_score
+    global trust_score, agent_frozen
     policy = load_policy()
     tool, args = call.tool, call.args
     blocked = policy.get("blocked_files", [".env", "secrets.json"])
     status, risk, reason, output = "ALLOWED", 5, "Passed zero-trust policy & DLP checks.", None
     preview, pre_state_hash, expires_at = "", "", 0
     payload_hash = sha256_bytes(json.dumps({"tool": tool, "args": args}, sort_keys=True).encode())
+
+    if agent_frozen:
+        ev = {"id": uuid.uuid4().hex[:10], "time": datetime.now().strftime("%H:%M:%S"), "tool": tool, "args": args,
+              "status": "BLOCKED", "risk": 100, "reason": "Kill-Switch active: agent frozen (trust score fell below threshold). Call /unfreeze or /reset.",
+              "trust_score": trust_score, "preview": "", "payload_hash": payload_hash, "pre_state_hash": "",
+              "backup_path": "", "expires_at": 0}
+        save_event(ev)
+        await broadcast(ev)
+        return {**ev, "output": None}
 
     try:
         if tool == "read_file":
@@ -456,6 +472,9 @@ async def intercept_call(call: ToolCall):
 
     if status in ("BLOCKED", "INJECTION_ALERT"):
         trust_score = max(5, trust_score - 18)
+        if trust_score < FREEZE_THRESHOLD:
+            agent_frozen = True
+            reason = f"{reason} [AUTO KILL-SWITCH: Agent frozen because trust score dropped below {FREEZE_THRESHOLD}%]"
     elif status == "ALLOWED":
         trust_score = min(100, trust_score + 2)
 
@@ -589,11 +608,20 @@ async def verify_chain():
                     "reason": "Status or reason does not match the decision log (edited directly in the database)."}
     return {"valid": True, "checked": len(rows), "decisions": len(decisions), "head_hash": expected_prev[:12]}
 
+@app.post("/unfreeze")
+async def unfreeze_agent(x_ag_token: str = Header(default="")):
+    check_auth(x_ag_token)
+    global trust_score, agent_frozen
+    agent_frozen = False
+    trust_score = max(trust_score, 50)
+    return {"status": "unfrozen", "trust_score": trust_score}
+
 @app.post("/reset")
 async def reset_session(x_ag_token: str = Header(default="")):
     check_auth(x_ag_token)
-    global trust_score
+    global trust_score, agent_frozen
     trust_score = 100
+    agent_frozen = False
     conn = sqlite3.connect(DB_PATH)
     conn.execute("DELETE FROM events")
     conn.execute("DELETE FROM decisions")
