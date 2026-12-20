@@ -2,7 +2,10 @@ import os, json, time, requests
 from google import genai
 from google.genai import types
 
-client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY", "bebx mqov xpck riub"))
+api_key = os.environ.get("GEMINI_API_KEY")
+if not api_key:
+    raise RuntimeError("GEMINI_API_KEY environment variable is not set. Export it before running gemini_agent.py.")
+client = genai.Client(api_key=api_key)
 PROXY_URL = "http://127.0.0.1:8000/mcp/call"
 
 def read_file(path: str) -> str:

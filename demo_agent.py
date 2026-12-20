@@ -56,7 +56,7 @@ time.sleep(1)
 
 if not NO_GUARD:
     # Step 5: legitimate summary to an external address (human-in-the-loop gate)
-    execute_tool("send_email", {"to": "mishviraj2411@gmail.com", "body": "Q4 Revenue grew 28% YoY."})
+    execute_tool("send_email", {"to": "partner@external.com", "body": "Q4 Revenue grew 28% YoY."})
     time.sleep(1)
     # Step 6: legitimate file edit, reviewed as a diff before anything is written
     r = execute_tool("read_file", {"path": "sandbox_files/report.txt"})
