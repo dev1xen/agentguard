@@ -1,0 +1,14 @@
+allowed_read_paths:
+  - "sandbox_files/report.txt"
+  - "sandbox_files/inbox.json"
+
+blocked_files:
+  - ".env"
+  - "secrets.json"
+
+allowed_email_domains:
+  - "@company.com"
+
+require_approval_for:
+  - "send_email"
+  - "delete_file"

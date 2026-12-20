@@ -1,0 +1,7 @@
+﻿venv/
+__pycache__/
+*.pyc
+*.db
+.env
+sandbox_files/.env
+sandbox_files/.backups/
