@@ -17,14 +17,28 @@ print(f"\n🔐 [AgentGuard Security] Admin/WS Token: {ADMIN_TOKEN}\n")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:5500", "http://localhost:5500", "http://127.0.0.1:8000", "http://localhost:8000"],
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
-DB_PATH = "audit_chain.db"
-SANDBOX_ROOT = os.path.realpath("sandbox_files")
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+if IS_VERCEL:
+    DB_PATH = "/tmp/audit_chain.db"
+    SANDBOX_ROOT = "/tmp/sandbox_files"
+    if not os.path.exists(SANDBOX_ROOT):
+        src_sandbox = os.path.join(BASE_DIR, "sandbox_files")
+        if os.path.exists(src_sandbox):
+            shutil.copytree(src_sandbox, SANDBOX_ROOT)
+        else:
+            os.makedirs(SANDBOX_ROOT, exist_ok=True)
+else:
+    DB_PATH = "audit_chain.db"
+    SANDBOX_ROOT = os.path.realpath("sandbox_files")
+
 BACKUP_DIR = os.path.join(SANDBOX_ROOT, ".backups")
 os.makedirs(BACKUP_DIR, exist_ok=True)
 
@@ -142,7 +156,8 @@ def send_real_gmail(to_addr: str, body: str) -> str:
         return f"Gmail failed: {e}"
 
 def load_policy():
-    with open("backend/policy.yaml", "r") as f:
+    policy_path = os.path.join(BASE_DIR, "backend", "policy.yaml")
+    with open(policy_path, "r") as f:
         return yaml.safe_load(f) or {}
 
 # ───────────────────────── hash chains ─────────────────────────
@@ -309,7 +324,7 @@ async def on_startup():
 
 @app.get("/")
 async def serve_dashboard():
-    return FileResponse("dashboard.html")
+    return FileResponse(os.path.join(BASE_DIR, "index.html"))
 
 class ToolCall(BaseModel):
     tool: str
