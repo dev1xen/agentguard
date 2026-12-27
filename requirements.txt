@@ -3,3 +3,4 @@ uvicorn
 requests
 pyyaml
 google-genai
+pydantic 

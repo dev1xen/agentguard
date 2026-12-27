@@ -318,9 +318,6 @@ async def expiry_watcher():
         except Exception as e:
             print("[expiry_watcher]", e)
 
-@app.on_event("startup")
-async def on_startup():
-    asyncio.create_task(expiry_watcher())
 
 @app.get("/")
 async def serve_dashboard():
